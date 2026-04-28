@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tic Tac Toe</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+  html, body { height: 100%; margin: 0; }
+  * { font-family: 'Outfit', sans-serif; box-sizing: border-box; }
+
+  .cell {
+    transition: background 0.15s, transform 0.1s;
+    cursor: pointer;
+  }
+  .cell:hover:not(.taken) {
+    transform: scale(1.05);
+  }
+  .cell.taken { cursor: default; }
+
+  .win-cell {
+    animation: pop 0.4s ease;
+  }
+  @keyframes pop {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.15); }
+    100% { transform: scale(1); }
+  }
+
+  .x-mark, .o-mark {
+    font-size: clamp(2rem, 8vw, 4.5rem);
+    font-weight: 800;
+    line-height: 1;
+    animation: fadeIn 0.2s ease;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: scale(0.5); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  @keyframes bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-20px); }
+  }
+  .animate-bounce {
+    animation: bounce 0.6s infinite;
+  }
+
+  .score-card {
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  .score-card.active {
+    transform: scale(1.08);
+    box-shadow: 0 0 20px rgba(233, 69, 96, 0.4);
+  }
+
+  .timer-warning {
+    animation: pulse 0.6s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; }
+  }
+  </style>
+  <script>
+    function createGameMusic() {
+      const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      const playNote = (freq, duration, time, volume = 0.3) => {
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        osc.connect(gain);
+        gain.connect(audioContext.destination);
+        osc.frequency.value = freq;
+        osc.type = 'sine';
+        gain.gain.setValueAtTime(volume, time);
+        gain.gain.exponentialRampToValueAtTime(0.01, time + duration);
+        osc.start(time);
+        osc.stop(time + duration);
+      };
+
+      const startTime = audioContext.currentTime;
+      const bpm = 120;
+      const beat = 60 / bpm;
+
+      const melody = [
+        { freq: 262, dur: beat * 0.5 },
+        { freq: 330, dur: beat * 0.5 },
+        { freq: 392, dur: beat },
+        { freq: 330, dur: beat * 0.5 },
+        { freq: 392, dur: beat * 0.5 },
+        { freq: 494, dur: beat },
+        { freq: 392, dur: beat * 0.5 },
+        { freq: 330, dur: beat * 0.5 },
+        { freq: 262, dur: beat * 2 }
+      ];
+
+      let currentTime = startTime;
+      melody.forEach(note => {
+        playNote(note.freq, note.dur, currentTime, 0.25);
+        currentTime += note.dur;
+      });
+    }
+  </script>
+ </head>
+ <body class="h-full w-full overflow-auto">
+  <div id="app" class="h-full w-full flex flex-col items-center justify-center p-6" style="background:#1a1a2e;">
+   <h1 id="game-title" class="text-3xl font-extrabold mb-8 tracking-tight" style="color:#e94560;">Tic Tac Toe</h1>
+
+   <!-- Scoreboard -->
+   <div class="flex gap-6 mb-8 w-full justify-center flex-wrap">
+    <div id="score-x" class="score-card active rounded-xl px-6 py-4 text-center min-w-max" style="background:#16213e; border:2px solid #e94560;">
+     <div class="text-sm font-semibold mb-1" style="color:#e94560;">Player X</div>
+     <div id="score-x-val" class="text-4xl font-extrabold" style="color:#eee;">0</div>
+     <div class="text-xs mt-1" style="color:#888;">wins</div>
+    </div>
+    <div class="rounded-xl px-6 py-4 text-center min-w-max" style="background:#16213e; border:2px solid #333;">
+     <div class="text-sm font-semibold mb-1" style="color:#888;">Draws</div>
+     <div id="score-d-val" class="text-4xl font-extrabold" style="color:#eee;">0</div>
+     <div class="text-xs mt-1" style="color:#888;">total</div>
+    </div>
+    <div id="score-o" class="score-card rounded-xl px-6 py-4 text-center min-w-max" style="background:#16213e; border:2px solid #0f3460;">
+     <div class="text-sm font-semibold mb-1" style="color:#53a8f1;">Player O</div>
+     <div id="score-o-val" class="text-4xl font-extrabold" style="color:#eee;">0</div>
+     <div class="text-xs mt-1" style="color:#888;">wins</div>
+    </div>
+   </div>
+
+   <!-- Status with Timer -->
+   <div class="flex flex-col items-center gap-3 mb-6">
+    <div id="status" class="text-lg font-semibold" style="color:#eee;">X's turn</div>
+    <div id="timer" class="text-4xl font-extrabold transition-colors duration-300" style="color:#e94560;">30s</div>
+   </div>
+
+   <!-- Board -->
+   <div id="board" class="grid grid-cols-3 gap-2 rounded-2xl p-3 mb-6" style="background:#16213e; max-width:340px; width:100%;"></div>
+
+   <!-- Winner Overlay -->
+   <div id="winner-overlay" class="fixed inset-0 flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300" style="background:rgba(0,0,0,0.7);">
+    <div class="text-center">
+     <div id="winner-text" class="text-9xl font-extrabold mb-4 animate-bounce" style="color:#e94560; text-shadow: 0 0 30px rgba(233, 69, 96, 0.8);">X Wins!</div>
+     <div class="text-2xl font-semibold" style="color:#eee;">🎉 Amazing! 🎉</div>
+    </div>
+   </div>
+
+   <!-- Reset -->
+   <button id="reset-btn" onclick="resetGame()" class="px-6 py-2.5 rounded-xl font-bold text-sm tracking-wide transition-all hover:opacity-80" style="background:#e94560; color:#fff;">
+    New Game
+   </button>
+  </div>
+
+  <script>
+  const defaultConfig = {
+    game_title: 'Tic Tac Toe',
+    background_color: '#1a1a2e',
+    surface_color: '#16213e',
+    text_color: '#eeeeee',
+    primary_action: '#e94560',
+    secondary_action: '#53a8f1',
+    font_family: 'Outfit',
+    font_size: 16
+  };
+
+  let board = Array(9).fill('');
+  let current = 'X';
+  let gameOver = false;
+  let scores = { X: 0, O: 0, D: 0 };
+  let timeLeft = 30;
+  let timerInterval = null;
+  const wins = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+
+  function buildBoard() {
+    const container = document.getElementById('board');
+    container.innerHTML = '';
+    for (let i = 0; i < 9; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell flex items-center justify-center rounded-xl aspect-square';
+      cell.style.background = '#0f3460';
+      cell.dataset.idx = i;
+      cell.addEventListener('click', () => handleClick(i));
+      container.appendChild(cell);
+    }
+  }
+
+  function startTimer() {
+    timeLeft = 30;
+    clearInterval(timerInterval);
+    updateTimerDisplay();
+    timerInterval = setInterval(() => {
+      timeLeft--;
+      updateTimerDisplay();
+      if (timeLeft <= 0) {
+        clearInterval(timerInterval);
+        autoSkipTurn();
+      }
+    }, 1000);
+  }
+
+  function updateTimerDisplay() {
+    const timerEl = document.getElementById('timer');
+    const c = window.elementSdk?.config || defaultConfig;
+    timerEl.textContent = `${timeLeft}s`;
+    if (timeLeft <= 10) {
+      timerEl.style.color = '#ff6b6b';
+      timerEl.classList.add('timer-warning');
+    } else {
+      timerEl.style.color = current === 'X' ? c.primary_action : c.secondary_action;
+      timerEl.classList.remove('timer-warning');
+    }
+  }
+
+  function autoSkipTurn() {
+    if (gameOver) return;
+    current = current === 'X' ? 'O' : 'X';
+    document.getElementById('status').textContent = `${current}'s turn (time ran out)`;
+    updateActiveScore();
+    startTimer();
+  }
+
+  function handleClick(i) {
+    if (board[i] || gameOver) return;
+    board[i] = current;
+    const cells = document.querySelectorAll('.cell');
+    const c = window.elementSdk?.config || defaultConfig;
+    cells[i].classList.add('taken');
+    cells[i].innerHTML = `<span class="${current === 'X' ? 'x-mark' : 'o-mark'}" style="color:${current === 'X' ? c.primary_action : c.secondary_action}">${current}</span>`;
+
+    const winCombo = checkWin();
+    if (winCombo) {
+      gameOver = true;
+      clearInterval(timerInterval);
+      scores[current]++;
+      updateScores();
+      document.getElementById('status').textContent = `${current} wins! 🎉`;
+      winCombo.forEach(idx => cells[idx].classList.add('win-cell'));
+      showWinnerOverlay(current);
+      return;
+    }
+    if (board.every(cell => cell)) {
+      gameOver = true;
+      clearInterval(timerInterval);
+      scores.D++;
+      updateScores();
+      document.getElementById('status').textContent = "It's a draw!";
+      showDrawOverlay();
+      return;
+    }
+    current = current === 'X' ? 'O' : 'X';
+    document.getElementById('status').textContent = `${current}'s turn`;
+    updateActiveScore();
+    startTimer();
+  }
+
+  function checkWin() {
+    for (const combo of wins) {
+      if (combo.every(i => board[i] === current)) return combo;
+    }
+    return null;
+  }
+
+  function showWinnerOverlay(player) {
+    const overlay = document.getElementById('winner-overlay');
+    const text = document.getElementById('winner-text');
+    const c = window.elementSdk?.config || defaultConfig;
+    text.textContent = `${player} Wins!`;
+    text.style.color = player === 'X' ? c.primary_action : c.secondary_action;
+    text.style.textShadow = `0 0 30px ${player === 'X' ? 'rgba(233, 69, 96, 0.8)' : 'rgba(83, 168, 241, 0.8)'}`;
+    overlay.style.opacity = '1';
+    overlay.style.pointerEvents = 'auto';
+    setTimeout(() => {
+      overlay.style.opacity = '0';
+      overlay.style.pointerEvents = 'none';
+    }, 2000);
+  }
+
+  function showDrawOverlay() {
+    const overlay = document.getElementById('winner-overlay');
+    const text = document.getElementById('winner-text');
+    text.textContent = "It's a Draw!";
+    text.style.color = '#fbbf24';
+    text.style.textShadow = '0 0 30px rgba(251, 191, 36, 0.8)';
+    overlay.style.opacity = '1';
+    overlay.style.pointerEvents = 'auto';
+    setTimeout(() => {
+      overlay.style.opacity = '0';
+      overlay.style.pointerEvents = 'none';
+    }, 2000);
+  }
+
+  function updateScores() {
+    document.getElementById('score-x-val').textContent = scores.X;
+    document.getElementById('score-o-val').textContent = scores.O;
+    document.getElementById('score-d-val').textContent = scores.D;
+  }
+
+  function updateActiveScore() {
+    document.getElementById('score-x').classList.toggle('active', current === 'X');
+    document.getElementById('score-o').classList.toggle('active', current === 'O');
+  }
+
+  window.resetGame = function() {
+    board = Array(9).fill('');
+    current = 'X';
+    gameOver = false;
+    document.getElementById('status').textContent = "X's turn";
+    document.getElementById('winner-overlay').style.opacity = '0';
+    document.getElementById('winner-overlay').style.pointerEvents = 'none';
+    clearInterval(timerInterval);
+    updateActiveScore();
+    buildBoard();
+    startTimer();
+  };
+
+  function applyConfig(config) {
+    const c = { ...defaultConfig, ...config };
+    document.getElementById('app').style.background = c.background_color;
+    document.getElementById('game-title').textContent = c.game_title;
+    document.getElementById('game-title').style.color = c.primary_action;
+    document.getElementById('game-title').style.fontFamily = `${c.font_family}, Outfit, sans-serif`;
+    document.getElementById('game-title').style.fontSize = `${c.font_size * 1.9}px`;
+    document.getElementById('status').style.color = c.text_color;
+    document.getElementById('status').style.fontFamily = `${c.font_family}, Outfit, sans-serif`;
+    document.getElementById('status').style.fontSize = `${c.font_size}px`;
+    document.getElementById('board').style.background = c.surface_color;
+    document.getElementById('reset-btn').style.background = c.primary_action;
+    document.getElementById('reset-btn').style.fontFamily = `${c.font_family}, Outfit, sans-serif`;
+    document.getElementById('score-x').style.background = c.surface_color;
+    document.getElementById('score-x').style.borderColor = c.primary_action;
+    document.querySelectorAll('#score-x div')[0].style.color = c.primary_action;
+    document.getElementById('score-o').style.background = c.surface_color;
+    document.getElementById('score-o').style.borderColor = c.secondary_action;
+    document.querySelectorAll('#score-o div')[0].style.color = c.secondary_action;
+    document.querySelectorAll('.score-card, #score-d-val, #score-x-val, #score-o-val').forEach(el => {
+      el.style.fontFamily = `${c.font_family}, Outfit, sans-serif`;
+    });
+    document.querySelectorAll('.x-mark').forEach(el => el.style.color = c.primary_action);
+    document.querySelectorAll('.o-mark').forEach(el => el.style.color = c.secondary_action);
+    const timerEl = document.getElementById('timer');
+    timerEl.style.color = timeLeft <= 10 ? '#ff6b6b' : (current === 'X' ? c.primary_action : c.secondary_action);
+  }
+
+  // FIX: guard against missing SDK
+  if (window.elementSdk) {
+    window.elementSdk.init({
+      defaultConfig,
+      onConfigChange: async (config) => applyConfig(config),
+      mapToCapabilities: (config) => ({
+        recolorables: [
+          { get: () => config.background_color || defaultConfig.background_color, set: v => { config.background_color = v; window.elementSdk.setConfig({ background_color: v }); } },
+          { get: () => config.surface_color || defaultConfig.surface_color, set: v => { config.surface_color = v; window.elementSdk.setConfig({ surface_color: v }); } },
+          { get: () => config.text_color || defaultConfig.text_color, set: v => { config.text_color = v; window.elementSdk.setConfig({ text_color: v }); } },
+          { get: () => config.primary_action || defaultConfig.primary_action, set: v => { config.primary_action = v; window.elementSdk.setConfig({ primary_action: v }); } },
+          { get: () => config.secondary_action || defaultConfig.secondary_action, set: v => { config.secondary_action = v; window.elementSdk.setConfig({ secondary_action: v }); } }
+        ],
+        borderables: [],
+        fontEditable: { get: () => config.font_family || defaultConfig.font_family, set: v => { config.font_family = v; window.elementSdk.setConfig({ font_family: v }); } },
+        fontSizeable: { get: () => config.font_size || defaultConfig.font_size, set: v => { config.font_size = v; window.elementSdk.setConfig({ font_size: v }); } }
+      }),
+      mapToEditPanelValues: (config) => new Map([
+        ['game_title', config.game_title || defaultConfig.game_title]
+      ])
+    });
+  }
+
+  buildBoard();
+  startTimer();
+  createGameMusic();
+  </script>
+ </body>
+</html>
